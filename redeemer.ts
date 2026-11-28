@@ -277,10 +277,13 @@ async function redeemViaCurrentAccount(code: string, channelId?: string): Promis
     const currentUser = UserStore.getCurrentUser();
     const label = currentUser ? `Current Account (${currentUser.username})` : "Current Account";
 
-    // Fast path first: redeem the current account's token directly through the
-    // API. GiftActions opens modals and renders UI, adding seconds per claim
-    // and hanging on dead codes until timeout. If Discord challenges the direct
-    // call with a captcha, fall back to the UI flow for that code.
+    // Claim through Discord's own redeem flow (same as clicking the gift link
+    // yourself), so the request is indistinguishable from a real user
+    if (GiftActions?.redeemGiftCode) {
+        return redeemViaGiftActions(code, label);
+    }
+
+    // Fallback when the redeem action is unavailable
     const currentToken = (AuthenticationStore as any)?.getToken?.() as string | undefined;
     if (currentToken) {
         const selfToken: SniperToken = {
@@ -289,24 +292,7 @@ async function redeemViaCurrentAccount(code: string, channelId?: string): Promis
             label,
             enabled: true
         };
-        const result = await redeemViaToken(selfToken, code, channelId);
-
-        const captchaChallenged = result.error != null
-            && (result.error.includes("captcha")
-                || result.error.includes("verify")
-                || result.error.toLowerCase().includes("you need to"));
-
-        if (!captchaChallenged || !GiftActions?.redeemGiftCode) {
-            return result;
-        }
-
-        logger.warn(`Direct redeem challenged on [${code}], retrying through Discord's redeem flow`);
-        return redeemViaGiftActions(code, label);
-    }
-
-    // No token available, use Discord's own redeem flow
-    if (GiftActions?.redeemGiftCode) {
-        return redeemViaGiftActions(code, label);
+        return redeemViaToken(selfToken, code, channelId);
     }
 
     return {
